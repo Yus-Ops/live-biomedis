@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Detak dari kamera</title>
+<meta name="claude:search" content="Aplikasi web pengukur detak jantung live dari kamera belakang HP dan flash (PPG kontak). Pengguna menempelkan jari dan melihat gelombang denyut serta BPM yang jalan terus. Di alamatnya sendiri, laptop menampilkan QR dan jadi layar besar untuk HP. Tampilan merah pekat dengan gelombang putih besar.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;700&display=swap">
+<style>
+/* Palet: cahaya flash yang menembus jari. Satu tema untuk semua mode. */
+:root{--bg:#a30d1b;--deep:#6d0711;--ink:#fff;--soft:#ffd9d4;--hot:#ffe14d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color-scheme:dark;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:24px max(5vw,16px)}
+h1{font-size:32px;line-height:1.05;margin:0}h2{font-size:24px;line-height:1.1;margin:0 0 12px}p{margin:0}
+button,select{font:inherit;min-height:48px;border-radius:8px;border:2px solid var(--ink);padding:0 16px;background:transparent;color:var(--ink)}
+select option{background:var(--deep)}button{font-weight:700;cursor:pointer}button.main{background:var(--ink);color:var(--deep)}
+button:disabled{opacity:.5}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.top h1{flex:1 1 280px}
+.top button{min-height:44px}#link{color:var(--soft)}
+#pair{display:grid;gap:clamp(24px,5vw,72px);align-items:center;align-content:center;justify-content:center;grid-template-columns:auto minmax(0,520px)}
+#qr{background:#fff;border-radius:12px;width:min(62vh,42vw,560px);aspect-ratio:1;display:grid;place-items:center;color:var(--deep);text-align:center;padding:12px}
+#qr svg{width:100%;height:100%;display:block}
+#pair h2{font-size:clamp(36px,4.5vw,64px)}#pair ol{margin:0;padding-left:1.2em;font-size:clamp(20px,2vw,30px);line-height:1.45}
+#pair p{margin-top:20px;font-size:18px;color:var(--soft);overflow-wrap:anywhere}
+.read{display:flex;align-items:flex-end;gap:12px;padding-top:0}
+#bpm{font-size:clamp(96px,30vw,184px);line-height:.85;font-weight:700;font-variant-numeric:tabular-nums}#bpm.old{opacity:.5}
+#stage{position:relative;height:clamp(180px,32vh,260px);background:var(--deep);overflow:hidden}
+#cam-view,#wave{position:absolute;inset:0;width:100%;height:100%}#cam-view{object-fit:cover}#wave{background:#6d0711b8}
+#msg{font-size:20px;line-height:1.3;min-height:2.6em}
+.row{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}.row>*{flex:1 1 150px}
+.tech{background:var(--deep)}.tech dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:0}
+@media(min-width:640px){.tech dl{grid-template-columns:repeat(3,minmax(0,1fr))}}
+dt{color:var(--soft);font-size:14px}dd{margin:0;font-size:24px;font-weight:700;line-height:1.2}
+/* Laptop: satu layar penuh untuk proyektor */
+.layar main{height:100dvh;min-height:560px;display:grid;grid-template:auto auto minmax(140px,1fr) auto / auto 1fr}
+.layar.tunggu main{grid-template:auto 1fr / 1fr}.layar :is(.top,#stage,.tech){grid-column:1/-1}.layar #stage{grid-row:3}
+.layar .say{grid-area:2/2;align-self:end;justify-self:end;max-width:560px;text-align:right}.layar.tunggu :is(.read,#stage,.say,.tech){display:none}.layar:not(.tunggu) #pair{display:none}
+.layar .band{padding-block:16px}.layar .read{padding-top:0}
+.layar #bpm{font-size:clamp(150px,36vh,440px)}.layar .unit{font-size:clamp(24px,4vh,48px);line-height:1.2;font-weight:700}
+.layar #stage{height:auto}.layar #msg{font-size:clamp(22px,3.4vh,36px);min-height:0}
+.layar .tech dl{grid-template-columns:repeat(6,minmax(0,1fr))}.layar .tech h2{display:none}.layar dt{font-size:16px}
+</style>
+<main>
+<header class="band top"><h1>Detak dari kamera</h1><span id="link" role="status"></span>
+<button id="swap" hidden>Ganti HP</button><button id="full" hidden>Layar penuh</button></header>
+<section class="band" id="pair" hidden><div id="qr">Menyiapkan QR</div>
+<div><h2>Scan pakai HP</h2><ol><li>Scan QR ini, buka di Chrome.</li><li>Tekan Nyalakan kamera.</li><li>Tempel jari di lensa dan flash.</li></ol><p id="note"></p></div></section>
+<section class="band read"><div id="bpm">--</div><div class="unit">BPM<br><span id="sure">belum diukur</span></div></section>
+<div id="stage"><video id="cam-view" muted playsinline></video><canvas id="wave" role="img" aria-label="Gelombang denyut live dari kanal merah kamera"></canvas></div>
+<section class="band say"><p id="msg" role="status">Nyalakan kamera, lalu tempel jari di lensa dan flash. Gelombang di atas cuma contoh.</p>
+<div class="row" id="ctl"><button class="main" id="go">Nyalakan kamera</button><select id="cam" aria-label="Pilih kamera" hidden></select></div></section>
+<section class="band tech"><h2>Kondisi perekaman</h2><dl>
+<div><dt>Flash</dt><dd id="fl">-</dd></div><div><dt>FPS nyata</dt><dd id="fp">-</dd></div>
+<div><dt>Keteraturan (maks 1)</dt><dd id="ql">-</dd></div><div><dt>Lonjakan</dt><dd id="sp">-</dd></div>
+<div><dt>Rata-rata R / G / B</dt><dd id="rgb">-</dd></div><div><dt>Waktu terbaca</dt><dd id="ok">-</dd></div></dl></section>
+</main>
+<script id="dsp">
+// ===== Olah sinyal. Dipakai sama persis di HP dan di laptop =====
+const FS = 30;                        // semua sinyal disamakan ke 30 sampel per detik
+const MIN_BPM = 42, MAX_BPM = 210;
+// [panjang jendela (detik), keteraturan minimal]. Batasnya dari simulasi sinyal acak:
+// sekitar 99% sinyal acak skornya di bawah angka ini. Jendela pendek lebih gampang
+// ketipu, jadi syaratnya lebih ketat.
+const WINDOWS = [[8, .55], [6, .61], [4.5, .69], [3, .81]];
+
+const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+// Jarak antar-frame kamera tidak rata, jadi interpolasi ke FS yang tetap
+function resample(t, x) {
+  const out = []; let j = 0;
+  for (let s = t[0]; s <= t[t.length - 1]; s += 1 / FS) {
+    while (j < t.length - 2 && t[j + 1] < s) j++;
+    out.push(x[j] + (x[j + 1] - x[j]) * (s - t[j]) / (t[j + 1] - t[j]));
+  }
+  return out;
+}
+// Filter Butterworth orde 2 (rumus biquad)
+function biquad(x, type, fc) {
+  const w = 2 * Math.PI * fc / FS, c = Math.cos(w), al = Math.sin(w) / Math.SQRT2, a0 = 1 + al;
+  const b0 = (type === 'low' ? 1 - c : 1 + c) / 2 / a0, b1 = (type === 'low' ? 1 - c : -(1 + c)) / a0;
+  const a1 = -2 * c / a0, a2 = (1 - al) / a0;
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  return x.map(v => { const y = b0 * v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = v; y2 = y1; y1 = y; return y; });
+}
+// Bandpass 0,7-4 Hz maju-mundur supaya puncak tidak bergeser
+function bandpass(x) {
+  const m = x.reduce((a, b) => a + b, 0) / x.length, d = x.map(v => v - m), n = d.length, p = Math.min(n - 1, 2 * FS);
+  let y = []; // pantulkan ujung sinyal agar efek tepi kecil
+  for (let i = p; i > 0; i--) y.push(2 * d[0] - d[i]);
+  y = y.concat(d);
+  for (let i = 1; i <= p; i++) y.push(2 * d[n - 1] - d[n - 1 - i]);
+  const both = (s, type, fc) => biquad(biquad(s, type, fc).reverse(), type, fc).reverse();
+  return both(both(y, 'high', 0.7), 'low', 4).slice(p, p + n);
+}
+// Dua bukti digabung untuk satu jendela:
+// 1. Autokorelasi: geser sinyal terhadap dirinya sendiri. Kecocokan memuncak saat
+//    gesernya pas satu detak, tapi juga pas dua atau tiga detak.
+// 2. Spektrum: daya di frekuensi tiap kandidat. Ini yang memilih detak sebenarnya,
+//    supaya 106 BPM tidak kebaca 53.
+function period(x) {
+  const n = x.length, lo = Math.floor(FS * 60 / MAX_BPM), hi = Math.min(Math.ceil(FS * 60 / MIN_BPM), Math.floor(n * .6)), c = [];
+  for (let L = lo - 1; L <= hi + 1; L++) {
+    let ab = 0, aa = 0, bb = 0;
+    for (let i = 0; i + L < n; i++) { ab += x[i] * x[i + L]; aa += x[i] * x[i]; bb += x[i + L] * x[i + L]; }
+    c.push(ab / (Math.sqrt(aa * bb) || 1));
+  }
+  const power = lag => {
+    let re = 0, im = 0;
+    for (let i = 0; i < n; i++) { const v = x[i] * (.5 - .5 * Math.cos(2 * Math.PI * i / (n - 1))), a = 2 * Math.PI * i / lag; re += v * Math.cos(a); im += v * Math.sin(a); }
+    return re * re + im * im;
+  };
+  let best = null;
+  for (let i = 1; i < c.length - 1; i++) {
+    if (c[i] <= 0 || c[i] < c[i - 1] || c[i] <= c[i + 1]) continue; // bukan puncak
+    const lag = lo - 1 + i + (c[i - 1] - c[i + 1]) / (2 * (c[i - 1] - 2 * c[i] + c[i + 1])), p = power(lag);
+    if (!best || p > best.p) best = { p, bpm: FS * 60 / lag, reg: c[i] };
+  }
+  return best ? { bpm: best.bpm, reg: best.reg } : { bpm: 0, reg: 0 };
+}
+// Coba jendela terpanjang dulu (paling stabil). Kalau ada gerakan di dalamnya,
+// turun ke jendela pendek yang isinya cuma sinyal terbaru.
+function analyze(t, raw) {
+  const end = t[t.length - 1]; let first = null;
+  for (const [w, min] of WINDOWS) {
+    if (end - t[0] < w - .05) continue;
+    const k = t.findIndex(v => v >= end - w), x = bandpass(resample(t.slice(k), raw.slice(k)));
+    const med = median(x.map(Math.abs)) || 1, spike = Math.max(...x.map(Math.abs)) / med;
+    // Guncangan dipotong di 1,8x median supaya tidak menguasai perhitungan
+    const p = period(x.map(v => Math.max(-1.8 * med, Math.min(1.8 * med, v))));
+    const r = { ...p, w, spike, good: p.reg >= min };
+    if (r.good) return r;
+    first ??= r;
+  }
+  return first;
+}
+// Mengubah aliran frame jadi angka live. Tidak ada batas waktu.
+class Monitor {
+  constructor() { this.last = null; this.clear(); }
+  clear() { this.t = []; this.r = []; this.t0 = this.lost = this.a = null; this.ok = []; this.next = this.seen = this.good = this.run = 0; }
+  // Dipanggil sekali per frame. Mengembalikan true kalau tampilan perlu diperbarui.
+  feed(now, r, g, b) {
+    if (this.t.length && now <= this.t[this.t.length - 1]) return false;
+    this.now = now;
+    // Jari di depan flash hampir selalu dominan merah
+    if (!(r > 60 && r > 1.6 * g && r > 1.6 * b)) {
+      this.lost ??= now;
+      if (this.t0 !== null && now - this.lost > .4) { const l = this.lost; this.clear(); this.lost = l; }
+      return this.t0 === null;
+    }
+    this.lost = null;
+    if (this.t0 === null) { this.t0 = now; this.next = now + 3.5; this.last = null; } // 0,5 dtk pertama dibuang: kamera lagi menyesuaikan cahaya
+    this.t.push(now); this.r.push(r);
+    while (this.t[0] < now - 8.1) { this.t.shift(); this.r.shift(); }
+    if (now < this.next) return true;
+    this.next = now + .25;
+    const k = this.t.findIndex(v => v >= this.t0 + .5), a = this.a = analyze(this.t.slice(k), this.r.slice(k));
+    if (!a) return true;
+    a.bright = median(this.r) > 252; if (a.bright) a.good = false;
+    this.seen++;
+    // Angka baru harus konsisten dulu sebelum dipajang: 3 cek berturut-turut (0,5 detik),
+    // atau 10 cek kalau melompat jauh dari angka terakhir. Jantung tidak berubah mendadak.
+    if (!a.good) this.ok = [];
+    else {
+      this.ok.push(a.bpm); if (this.ok.length > 12) this.ok.shift();
+      const far = v => this.last && Math.abs(v - this.last.bpm) > .15 * this.last.bpm;
+      const need = far(a.bpm) ? 10 : a.reg > .9 ? 1 : 3, tail = this.ok.slice(-need), mid = median(tail);
+      a.wait = true; // teratur, tapi belum cukup lama untuk dipercaya
+      a.good = tail.length === need && tail.every(v => Math.abs(v - mid) < .08 * mid);
+      if (a.good) {
+        if (far(a.bpm)) this.ok = tail;
+        this.good++; this.run = this.last ? this.run + 1 : 1;
+        this.last = { at: now, w: a.w, bpm: median(this.ok) };
+      }
+    }
+    // Angka lama ditahan sebentar, paling lama 6 detik, dan hanya kalau tadinya stabil
+    if (this.last && now - this.last.at > Math.min(6, this.run * .5)) this.last = null;
+    return true;
+  }
+  get finger() { return this.t0 !== null; }
+  get wave() { return this.t.length > 15 ? bandpass(resample(this.t, this.r)) : []; }
+}
+</script>
+<script>
+{
+const $ = i => document.getElementById(i), num = (v, d) => v.toFixed(d).replace('.', ','), text = (i, s) => { if ($(i).textContent !== s) $(i).textContent = s; };
+
+// ===== Mode halaman =====
+// Laptop jadi layar. HP yang scan QR membawa kode di alamat (#kode) dan jadi sensor.
+// HP tanpa kode, atau halaman di dalam bingkai, jalan sendiri tanpa laptop.
+const code = (location.hash.match(/^#([a-z0-9]{8})$/) || [])[1], framed = window.top !== window;
+const LAYAR = !framed && !code && (location.hash === '#layar' || matchMedia('(hover:hover) and (pointer:fine)').matches);
+const PEER = {}; // kosong = server penghubung publik PeerJS. Isi { host, port, path } kalau pakai server sendiri
+const LIB = {
+  peer: ['https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js', 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu'],
+  qr: ['https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js', 'sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA'],
+};
+const load = ([src, integrity]) => new Promise((ok, no) => { const s = Object.assign(document.createElement('script'), { src, integrity, crossOrigin: 'anonymous', onload: ok, onerror: no }); document.head.append(s); });
+const store = (box, k, make) => { try { return box().getItem(k) || (box().setItem(k, make()), box().getItem(k)); } catch { return make(); } };
+const random = () => [...crypto.getRandomValues(new Uint8Array(8))].map(v => 'abcdefghjkmnpqrstuvwxyz23456789'[v % 31]).join('');
+let lock = null; // cegah layar mati sendiri
+const awake = async on => { try { if (on) lock = await navigator.wakeLock.request('screen'); else { await lock?.release(); lock = null; } } catch {} };
+
+// ===== Tampilan, sama untuk HP dan laptop =====
+let mon = new Monitor(), cameraOn = false;
+const SPAN = 6 * FS; // gelombang menampilkan 6 detik terakhir
+function draw(x, sample) {
+  const c = $('wave'), k = devicePixelRatio || 1, w = c.width = c.clientWidth * k, h = c.height = c.clientHeight * k, g = c.getContext('2d');
+  x = x.slice(-SPAN); if (x.length < 2) return;
+  const s = x.map(Math.abs).sort((a, b) => a - b), m = s[Math.floor(s.length * .9)] || 1;
+  const X = i => w - (x.length - 1 - i) * w / (SPAN - 1), Y = v => h / 2 - 1.45 * Math.tanh(v / m / 1.45) * h * .32;
+  g.beginPath(); g.lineWidth = Math.max(3 * k, h * .012); g.lineJoin = 'round'; g.strokeStyle = sample ? '#ffffff88' : '#fff';
+  x.forEach((v, i) => g.lineTo(X(i), Y(v))); g.stroke();
+  if (sample || !mon.last || !mon.a?.good) return;
+  // Titik kuning: satu titik = satu detak yang terdeteksi
+  const gap = .6 * FS * 60 / mon.last.bpm, top = []; g.fillStyle = '#ffe14d';
+  for (let i = 2; i < x.length - 2; i++) if (x[i] > 0 && x[i] >= x[i - 1] && x[i] > x[i + 1]) { const p = top[top.length - 1]; if (p === undefined || i - p > gap) top.push(i); else if (x[i] > x[p]) top[top.length - 1] = i; }
+  for (const i of top) { g.beginPath(); g.arc(X(i), Y(x[i]), Math.max(5 * k, h * .024), 0, 7); g.fill(); }
+}
+const demo = Array.from({ length: SPAN }, (_, i) => { const p = (i / 26) % 1; return Math.exp(-(((p - .25) / .09) ** 2)) * 1.6 + Math.exp(-(((p - .52) / .1) ** 2)) * .5 - .5; });
+const paint = () => mon.finger ? draw(mon.wave) : draw(cameraOn ? [] : demo, true);
+const ro = new ResizeObserver(paint); ro.observe($('wave'));
+
+function render() {
+  const { last, a, now } = mon, live = mon.finger && a?.good, age = last ? now - last.at : 0;
+  text('bpm', last ? String(Math.round(last.bpm)) : '--'); $('bpm').classList.toggle('old', !!last && age > 1);
+  text('sure', !cameraOn ? (last ? 'angka terakhir' : 'belum diukur') : !mon.finger ? (last ? 'angka terakhir' : 'menunggu jari') : !last ? 'membaca' : age > 1 ? Math.round(age) + ' detik lalu' : last.w < 6 ? 'perkiraan awal' : 'live');
+  if (cameraOn) text('msg', !mon.finger ? 'Tempel jari di lensa dan flash sekaligus.' + (LAYAR ? '' : ' Kalau nggak kebaca, coba kamera lain.')
+    : live || (last && age < 1.5) ? (now - mon.t0 > 90 ? 'Masih jalan. Kalau flash kerasa panas, angkat jari dulu.' : 'Denyut kebaca. Angka jalan terus selama jari menempel.')
+    : !a || a.wait || now - mon.t0 < 6 ? 'Jari kebaca, tahan diam. Angka muncul sebentar lagi.'
+    : a.bright ? 'Gambarnya terlalu terang. Tutup lensa lebih rapat.' : a.spike > 5 ? 'Ada gerakan. Diamkan jari dan tangan.' : 'Denyutnya belum jelas. Kurangi tekanan jari.');
+  text('ql', mon.finger && a ? num(a.reg, 2) : '-'); text('sp', mon.finger && a ? num(a.spike, 1) : '-');
+  const sec = mon.finger ? Math.floor(now - mon.t0) : 0;
+  text('ok', mon.seen ? Math.round(100 * mon.good / mon.seen) + '% dari ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') : '-');
+  if (mon.t.length > 15) text('fp', num((mon.t.length - 1) / (now - mon.t[0]), 1));
+}
+function frame(t, r, g, b) {
+  if (!mon.feed(t, r, g, b)) return;
+  text('rgb', [r, g, b].map(Math.round).join(' / ')); render(); paint();
+}
+
+// ===== HP: kamera =====
+let send = () => {}, torch = false, stream = null, run = 0, resume = false;
+const video = $('cam-view'), small = document.createElement('canvas'), IDLE = 120;
+small.width = 160; small.height = 120; const sg = small.getContext('2d', { willReadFrequently: true });
+function stop(why) {
+  run++; stream?.getTracks().forEach(k => k.stop()); stream = null; video.srcObject = null; cameraOn = false; awake(false);
+  const keep = mon.last; mon = new Monitor(); mon.last = keep;
+  text('go', 'Nyalakan kamera'); $('go').disabled = $('cam').disabled = false; render(); paint(); text('msg', why); send({ cam: false });
+}
+function onFrame(now) {
+  sg.drawImage(video, 0, 0, 160, 120);
+  const d = sg.getImageData(0, 0, 160, 120).data, n = d.length / 4; let r = 0, g = 0, b = 0;
+  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+  r /= n; g /= n; b /= n;
+  frame(now, r, g, b);
+  send([+now.toFixed(3), +r.toFixed(3), +g.toFixed(2), +b.toFixed(2)]); // ke laptop cuma rata-rata warna, bukan video
+  if (!mon.finger && mon.lost !== null && now - mon.lost > IDLE) stop('Kamera dimatikan supaya HP nggak panas. Nyalakan lagi kalau mau ukur.');
+}
+function loop(id) {
+  if (id !== run) return;
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback((n, m) => { if (id === run) { onFrame((m.captureTime ?? n) / 1000); loop(id); } });
+  else requestAnimationFrame(n => { if (id === run) { if (video.readyState > 1 && video.currentTime !== loop.v) { loop.v = video.currentTime; onFrame(n / 1000); } loop(id); } });
+}
+async function start() {
+  const id = ++run; $('go').disabled = $('cam').disabled = true; text('msg', 'Minta izin kamera. Kalau halaman memuat ulang, tekan tombolnya sekali lagi.');
+  try {
+    if (!navigator.mediaDevices) throw { name: 'butuh https' };
+    const pick = $('cam').value;
+    const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(pick ? { deviceId: { exact: pick } } : { facingMode: { ideal: 'environment' } }), width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } } });
+    if (id !== run) { st.getTracks().forEach(k => k.stop()); return; }
+    stream = st; video.srcObject = st; await video.play();
+    const tr = st.getVideoTracks()[0]; tr.onended = () => { if (id === run) stop('Kamera terputus. Nyalakan lagi.'); };
+    await new Promise(r => setTimeout(r, 400)); // beberapa HP baru melaporkan flash setelah kamera jalan
+    torch = false; try { await tr.applyConstraints({ advanced: [{ torch: true }] }); torch = tr.getSettings().torch === true; } catch {}
+    if (id !== run) return;
+    text('fl', torch ? 'Nyala' : 'Tidak bisa'); awake(true);
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'), cur = tr.getSettings().deviceId;
+    $('cam').replaceChildren(...cams.map((d, i) => new Option(d.label || 'Kamera ' + (i + 1), d.deviceId, false, d.deviceId === cur))); $('cam').hidden = cams.length < 2;
+    mon = new Monitor(); cameraOn = true; text('go', 'Matikan kamera'); $('go').disabled = $('cam').disabled = false; send({ cam: true, torch }); loop(id);
+  } catch (e) {
+    if (id !== run) return;
+    stop(e.name === 'NotAllowedError' ? (framed ? 'Kamera nggak diizinkan di sini. Buka tautannya di Chrome Android, bukan di dalam aplikasi Claude.' : 'Kamera belum diizinkan. Tekan ikon di kiri alamat, izinkan kamera, lalu coba lagi.') : e.name === 'NotReadableError' ? 'Kamera lagi dipakai aplikasi lain. Tutup dulu, lalu ulangi.' : 'Kamera nggak bisa dibuka (' + (e.name || 'error') + ').');
+  }
+}
+
+// ===== HP -> laptop, langsung antar-perangkat (WebRTC) =====
+function sensor() {
+  const me = store(() => localStorage, 'detak-hp', random); let peer = null, conn = null, since = 0, off = false;
+  const hello = () => conn.send({ cam: cameraOn, torch });
+  send = m => { if (conn?.open) conn.send(m); };
+  const dial = () => {
+    if (off || !peer?.open || conn?.open || Date.now() - since < 8000) return;
+    conn?.close(); since = Date.now(); text('link', 'Menyambung ke laptop');
+    const c = conn = peer.connect('detak-' + code, { reliable: true, serialization: 'json', metadata: { me } });
+    c.on('open', () => { text('link', 'Tersambung ke laptop'); hello(); });
+    c.on('data', m => { if (m.no) { off = true; text('link', 'Laptop sudah dipakai HP lain. Tekan Ganti HP di laptop, lalu scan lagi.'); } });
+    c.on('close', () => { if (c === conn && !off) { conn = null; since = 0; text('link', 'Sambungan putus, menyambung ulang'); } });
+  };
+  const open = () => {
+    peer = new Peer(PEER); peer.on('open', dial);
+    peer.on('error', e => { if (e.type === 'peer-unavailable') { conn = null; since = Date.now() - 5000; text('link', 'Laptop belum ketemu. Buka halamannya di laptop.'); } else if (!conn?.open) text('link', 'Belum tersambung. Cek internet HP.'); });
+  };
+  text('link', 'Menyambung ke laptop');
+  load(LIB.peer).then(open, () => text('link', 'Penghubung gagal dimuat. Cek internet, lalu muat ulang.'));
+  setInterval(() => { // denyut sambungan, sekaligus menyambung ulang kalau putus
+    if (!peer || off) return;
+    if (conn?.open) hello(); else if (peer.destroyed) open(); else if (peer.disconnected) peer.reconnect(); else dial();
+  }, 1000);
+}
+
+// ===== Laptop: layar proyektor =====
+function layar() {
+  document.body.className = 'layar tunggu'; $('ctl').hidden = true; $('cam-view').hidden = true; $('pair').hidden = false; $('full').hidden = !document.fullscreenEnabled;
+  $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+  document.addEventListener('fullscreenchange', () => text('full', document.fullscreenElement ? 'Keluar layar penuh' : 'Layar penuh'));
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') { text('qr', 'QR belum bisa dibuat'); text('note', 'Kamera HP cuma jalan di alamat https. Deploy dulu file ini, misalnya ke Vercel, lalu buka alamatnya di sini.'); return; }
+  let room = store(() => sessionStorage, 'detak-kode', random), peer = null, conn = null, owner = null, heard = 0;
+  const wait = on => { document.body.classList.toggle('tunggu', on); $('swap').hidden = on; paint(); };
+  const show = () => {
+    const url = location.origin + location.pathname + '#' + room, q = qrcode(0, 'M'); q.addData(url); q.make();
+    $('qr').innerHTML = q.createSvgTag({ cellSize: 8, margin: 8, scalable: true }); text('note', url); text('link', 'Menunggu HP');
+  };
+  const take = c => {
+    c.on('open', () => {
+      if (owner && owner !== c.metadata?.me) { c.send({ no: true }); setTimeout(() => c.close(), 500); return; }
+      owner = c.metadata?.me || 'hp'; if (conn && conn !== c) conn.close(); conn = c; heard = Date.now(); wait(false); text('link', 'HP tersambung'); awake(true);
+    });
+    c.on('data', m => {
+      if (c !== conn) return; heard = Date.now(); text('link', 'HP tersambung');
+      if (Array.isArray(m)) { if (m.length === 4 && m.every(Number.isFinite)) { cameraOn = true; frame(...m); } return; }
+      if (m.torch !== undefined) text('fl', m.torch ? 'Nyala' : 'Tidak bisa');
+      if (m.cam !== undefined && m.cam !== cameraOn) { cameraOn = m.cam; const keep = mon.last; mon = new Monitor(); if (!cameraOn) mon.last = keep; render(); paint(); }
+      if (!cameraOn) text('msg', 'Tekan Nyalakan kamera di HP.');
+    });
+  };
+  const open = () => {
+    peer = new Peer('detak-' + room, PEER); peer.on('open', () => { if (!owner) show(); }); peer.on('connection', take);
+    peer.on('error', e => { if (e.type === 'unavailable-id' && !owner) { room = random(); try { sessionStorage.setItem('detak-kode', room); } catch {} } if (!owner) text('note', 'Belum bisa menghubungi server penghubung. Cek internet laptop. Dicoba lagi otomatis.'); });
+  };
+  $('swap').onclick = () => { owner = null; const c = conn; conn = null; c?.send({ no: true }); setTimeout(() => c?.close(), 500); room = random(); try { sessionStorage.setItem('detak-kode', room); } catch {} mon = new Monitor(); cameraOn = false; wait(true); text('qr', 'Menyiapkan QR'); text('note', ''); peer.destroy(); };
+  Promise.all([load(LIB.peer), load(LIB.qr)]).then(open, () => { text('qr', 'QR gagal dimuat'); text('note', 'Cek internet laptop, lalu muat ulang halaman.'); });
+  setInterval(() => {
+    if (!peer) return;
+    if (peer.destroyed) open(); else if (peer.disconnected) peer.reconnect();
+    if (owner && Date.now() - heard > 4000) { text('link', 'Sambungan ke HP putus, menunggu HP'); if (cameraOn) { cameraOn = false; const keep = mon.last; mon = new Monitor(); mon.last = keep; render(); paint(); text('msg', 'Buka lagi halamannya di HP. Kalau tetap nggak nyambung, tekan Ganti HP.'); } }
+  }, 2000);
+}
+
+// ===== Mulai =====
+if (LAYAR) layar();
+else {
+  if (code && !framed) sensor();
+  $('go').onclick = () => stream ? stop('Kamera dimatikan.') : start();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && stream) { resume = true; stop('Berhenti karena halaman ditinggal.'); }
+    else if (!document.hidden && resume) { resume = false; start(); }
+  });
+  // Izin sudah pernah diberikan: kamera langsung nyala saat halaman dibuka
+  navigator.permissions?.query({ name: 'camera' }).then(p => { if (p.state === 'granted' && !stream && run === 0) start(); }).catch(() => {});
+}
+}
+</script></body></html>
